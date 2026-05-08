@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tennis AI — Training Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+
+  header {
+    background: #161b22;
+    border-bottom: 1px solid #30363d;
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: 0.5px; }
+  header h1 span { color: #58a6ff; }
+
+  #status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+  #status-badge.training { background: #1a3a1a; color: #3fb950; border: 1px solid #3fb950; }
+  #status-badge.idle     { background: #2a1a00; color: #d29922; border: 1px solid #d29922; }
+  #status-badge.waiting  { background: #1a1a2e; color: #8b949e; border: 1px solid #30363d; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 1px;
+    background: #30363d;
+    border-bottom: 1px solid #30363d;
+  }
+  .kpi {
+    background: #161b22;
+    padding: 14px 18px;
+    text-align: center;
+  }
+  .kpi-label { font-size: 0.70rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .kpi-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi-value.pos { color: #3fb950; }
+  .kpi-value.neg { color: #f85149; }
+  .kpi-value.neu { color: #e6edf3; }
+  .kpi-value.info { color: #58a6ff; }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 1px;
+    background: #30363d;
+    padding: 1px;
+    flex: 1;
+  }
+
+  .chart-card {
+    background: #161b22;
+    padding: 16px 20px 12px;
+    position: relative;
+  }
+  .chart-card.wide { grid-column: span 1; }
+  .chart-card.full { grid-column: span 3; }
+
+  .chart-title {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #8b949e;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 12px;
+  }
+  canvas { width: 100% !important; }
+
+  #no-data {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(13,17,23,0.92);
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+    z-index: 100;
+  }
+  #no-data.visible { display: flex; }
+  #no-data p { color: #8b949e; font-size: 1rem; }
+  #no-data code { background: #21262d; padding: 6px 14px; border-radius: 6px; font-size: 0.9rem; color: #58a6ff; }
+
+  .refresh-info {
+    text-align: center;
+    font-size: 0.68rem;
+    color: #484f58;
+    padding: 8px;
+    background: #0d1117;
+    border-top: 1px solid #21262d;
+  }
+</style>
+</head>
+<body>
+
+<div id="no-data">
+  <p>En attente du démarrage de l'entraînement…</p>
+  <code>python main.py train</code>
+  <p style="font-size:0.8rem;color:#484f58">Cette page se met à jour automatiquement.</p>
+</div>
+
+<header>
+  <h1>Tennis AI — <span>Training Monitor</span></h1>
+  <div id="status-badge" class="waiting"><div class="dot"></div> <span id="status-text">En attente</span></div>
+</header>
+
+<div class="kpi-row">
+  <div class="kpi"><div class="kpi-label">Génération</div><div class="kpi-value info" id="kpi-gen">—</div></div>
+  <div class="kpi"><div class="kpi-label">Best Fitness</div><div class="kpi-value neu" id="kpi-fitness">—</div></div>
+  <div class="kpi"><div class="kpi-label">ROI Train</div><div class="kpi-value neu" id="kpi-roi">—</div></div>
+  <div class="kpi"><div class="kpi-label">ROI Test</div><div class="kpi-value neu" id="kpi-roi-test">—</div></div>
+  <div class="kpi"><div class="kpi-label">Skip Rate</div><div class="kpi-value neu" id="kpi-skip">—</div></div>
+  <div class="kpi"><div class="kpi-label">Paris / session</div><div class="kpi-value neu" id="kpi-bets">—</div></div>
+</div>
+
+<div class="charts-grid">
+
+  <div class="chart-card" style="grid-column: span 3;">
+    <div class="chart-title">Fitness — Best / Moyenne / Pire</div>
+    <canvas id="chart-fitness" height="90"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">ROI Train vs Test</div>
+    <canvas id="chart-roi" height="160"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">Skip Rate</div>
+    <canvas id="chart-skip" height="160"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">Paris / Session</div>
+    <canvas id="chart-bets" height="160"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">Drawdown moyen</div>
+    <canvas id="chart-dd" height="160"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">Sharpe Bonus</div>
+    <canvas id="chart-sharpe" height="160"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-title">Std ROI (variance)</div>
+    <canvas id="chart-std" height="160"></canvas>
+  </div>
+
+</div>
+
+<div class="refresh-info">Mise à jour toutes les 5 secondes — <span id="last-update">—</span></div>
+
+<script>
+const COLORS = {
+  green:  '#3fb950',
+  red:    '#f85149',
+  blue:   '#58a6ff',
+  orange: '#d29922',
+  purple: '#bc8cff',
+  teal:   '#39d353',
+  gray:   '#484f58',
+};
+
+const CHART_DEFAULTS = {
+  responsive: true,
+  animation: false,
+  plugins: {
+    legend: { labels: { color: '#8b949e', font: { size: 11 }, boxWidth: 12 } },
+    tooltip: { backgroundColor: '#161b22', borderColor: '#30363d', borderWidth: 1, titleColor: '#e6edf3', bodyColor: '#8b949e' }
+  },
+  scales: {
+    x: { ticks: { color: '#484f58', font: { size: 10 } }, grid: { color: '#21262d' } },
+    y: { ticks: { color: '#484f58', font: { size: 10 } }, grid: { color: '#21262d' } }
+  }
+};
+
+function makeChart(id, datasets, yLabel = '') {
+  const ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets },
+    options: {
+      ...CHART_DEFAULTS,
+      scales: {
+        ...CHART_DEFAULTS.scales,
+        y: { ...CHART_DEFAULTS.scales.y, title: { display: !!yLabel, text: yLabel, color: '#484f58', font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+function ds(label, color, dashed = false) {
+  return {
+    label,
+    data: [],
+    borderColor: color,
+    backgroundColor: color + '18',
+    fill: false,
+    tension: 0.3,
+    pointRadius: 1,
+    borderWidth: dashed ? 1.5 : 2,
+    borderDash: dashed ? [4, 4] : [],
+  };
+}
+
+const charts = {
+  fitness: makeChart('chart-fitness', [
+    ds('Best', COLORS.green),
+    ds('Moyenne', COLORS.blue, true),
+    ds('Pire', COLORS.red, true),
+  ]),
+  roi: makeChart('chart-roi', [
+    ds('ROI Train', COLORS.green),
+    ds('ROI Test', COLORS.orange, true),
+  ]),
+  skip: makeChart('chart-skip', [ ds('Skip Rate', COLORS.purple) ]),
+  bets: makeChart('chart-bets', [ ds('Bets/session', COLORS.blue) ]),
+  dd:   makeChart('chart-dd',   [ ds('Drawdown', COLORS.red) ]),
+  sharpe: makeChart('chart-sharpe', [ ds('Sharpe Bonus', COLORS.teal) ]),
+  std:  makeChart('chart-std',  [ ds('Std ROI', COLORS.orange) ]),
+};
+
+function push(chart, labels, ...values) {
+  chart.data.labels = labels;
+  values.forEach((v, i) => { chart.data.datasets[i].data = v; });
+  chart.update('none');
+}
+
+function colorKpi(id, val, threshold = 0) {
+  const el = document.getElementById(id);
+  el.className = 'kpi-value ' + (val === null ? 'neu' : val > threshold ? 'pos' : val < 0 ? 'neg' : 'neu');
+}
+
+function fmt(v, digits = 3) {
+  if (v === null || v === undefined) return '—';
+  const n = parseFloat(v);
+  if (isNaN(n)) return '—';
+  return (n >= 0 ? '+' : '') + n.toFixed(digits);
+}
+
+async function refresh() {
+  let data;
+  try {
+    const r = await fetch('/api/data');
+    data = await r.json();
+  } catch(e) {
+    return;
+  }
+
+  const { status, rows, meta } = data;
+
+  // Overlay no-data
+  document.getElementById('no-data').classList.toggle('visible', rows.length === 0);
+
+  if (rows.length === 0) return;
+
+  // Status badge
+  const badge = document.getElementById('status-badge');
+  const statusText = document.getElementById('status-text');
+  badge.className = 'status-badge ' + (meta.status === 'training' ? 'training' : 'idle');
+  badge.className = `status-badge ${meta.status}`;
+  statusText.textContent = meta.status === 'training' ? 'Entraînement en cours' : `Terminé (gen ${meta.last_gen})`;
+
+  // KPIs
+  document.getElementById('kpi-gen').textContent = meta.last_gen + ' / ' + (meta.config?.max_gens || '?');
+  document.getElementById('kpi-fitness').textContent = fmt(meta.best_fitness);
+  document.getElementById('kpi-roi').textContent = fmt(meta.last_roi);
+  document.getElementById('kpi-skip').textContent = ((meta.last_skip || 0) * 100).toFixed(0) + '%';
+  document.getElementById('kpi-bets').textContent = (meta.last_bets || 0).toFixed(1);
+  colorKpi('kpi-fitness', meta.best_fitness);
+  colorKpi('kpi-roi', meta.last_roi);
+
+  // Last test roi from rows
+  const testRows = rows.filter(r => r.test_roi !== null && r.test_roi !== undefined);
+  const lastTest = testRows.length > 0 ? testRows[testRows.length - 1].test_roi : null;
+  document.getElementById('kpi-roi-test').textContent = lastTest !== null ? fmt(lastTest) : '—';
+  colorKpi('kpi-roi-test', lastTest);
+
+  // Chart data
+  const gens     = rows.map(r => r.generation);
+  const bestFit  = rows.map(r => r.best_fitness ?? null);
+  const meanFit  = rows.map(r => r.mean_fitness ?? null);
+  const worstFit = rows.map(r => r.worst_fitness ?? null);
+  const roiTrain = rows.map(r => r.mean_roi ?? null);
+  const roiTest  = rows.map(r => r.test_roi ?? null);
+  const skip     = rows.map(r => r.mean_skip_rate ?? null);
+  const bets     = rows.map(r => r.mean_bets_per_session ?? null);
+  const dd       = rows.map(r => r.mean_drawdown ?? null);
+  const sharpe   = rows.map(r => r.sharpe_bonus_used ?? null);
+  const std      = rows.map(r => r.std_roi ?? null);
+
+  push(charts.fitness, gens, bestFit, meanFit, worstFit);
+  push(charts.roi,     gens, roiTrain, roiTest);
+  push(charts.skip,    gens, skip);
+  push(charts.bets,    gens, bets);
+  push(charts.dd,      gens, dd);
+  push(charts.sharpe,  gens, sharpe);
+  push(charts.std,     gens, std);
+
+  document.getElementById('last-update').textContent =
+    'Dernière mise à jour : ' + new Date().toLocaleTimeString('fr-FR');
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

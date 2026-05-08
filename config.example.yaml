@@ -1,0 +1,49 @@
+data:
+  source_url: "http://www.tennis-data.co.uk"
+  years_start: 2014
+  years_end: 2024
+  tours: ["atp"]
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+
+features:
+  form_windows: [5, 10, 20]       # matchs pour calculer la forme
+  elo_k_factor: 32
+  min_matches_history: 10         # minimum pour inclure un joueur
+
+evolution:
+  population_size: 100
+  generations: 200
+  elite_keep: 10                  # meilleurs gardés sans mutation
+  tournament_size: 5              # taille du tournoi de sélection
+  crossover_rate: 0.7
+  mutation_rate: 0.15
+  mutation_strength: 0.1          # std de la perturbation gaussienne
+  session_length: 10              # matchs par session simulée
+  initial_bankroll: 100.0
+  min_stake_pct: 0.02             # mise min = 2% bankroll
+  max_stake_pct: 0.20             # mise max = 20% bankroll
+  ruin_penalty: -200.0            # pénalité si bankroll < 10% initiale
+
+network:
+  input_size: 48                  # features match + état session
+  hidden_layers: [64, 32, 16]
+  output_size: 7                  # [stake%, confidence, 5 types de paris]
+
+bet_types:
+  0: "match_winner_home"
+  1: "match_winner_away"
+  2: "over_games"
+  3: "under_games"
+  4: "home_wins_set1"
+  5: "away_wins_set1"
+  6: "skip"                       # ne pas parier ce match
+
+telegram:
+  token: "ton_token_botTelegram"
+  chat_id: "Ton_TchatId"
+  min_confidence: 0.65            # seuil pour envoyer une notif
+
+models:
+  save_dir: "models"
+  checkpoint_every: 10            # sauvegarder tous les N générations
